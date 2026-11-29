@@ -99,6 +99,7 @@ h3{margin:0 0 4px;font-size:18px}.hint{color:var(--mute);font-size:14px;margin:0
 .wt td.sel{box-shadow:inset 2px 0 0 #d33,inset -2px 0 0 #d33;background-color:color-mix(in srgb,#d33 6%,transparent)}
 .wt tr:last-child td.sel{box-shadow:inset 2px 0 0 #d33,inset -2px 0 0 #d33,inset 0 -2px 0 #d33}
 .wt tbody tr:first-child td.sel{box-shadow:inset 2px 0 0 #d33,inset -2px 0 0 #d33,inset 0 2px 0 #d33}
+.wt .dh small{font:400 12px Archivo;color:var(--mute);margin-left:6px;text-transform:none}
 .wk{font:600 12px Archivo;padding:1px 4px;border-radius:4px}
 .wk.off{background:#79e06a;color:#0a2230}.wk.xoff{background:#b9f0a8;color:#0a2230}.wk.x{background:#e6ecef;color:#0a2230}.wk.xon{background:#ffd9b0;color:#0a2230}.wk.on{background:#ffb09a;color:#0a2230}
 .wleg{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;font-size:13px;color:var(--mute)}
@@ -165,7 +166,7 @@ footer{text-align:center;color:var(--mute);font-size:13px;padding:28px 16px calc
       <div class="map" id="map"></div><p class="when" id="when"></p><div class="minfo" id="minfo"></div></section>
     <section class="card"><h3>Ora per ora</h3><p class="hint">Scorri di lato per i giorni dopo e tocca una colonna per vederla sulla mappa. Colori come Windy: più è scuro, più vento o onda. Freccia = dove va.</p>
       <div class="scroll" id="tab"></div>
-      <div class="wleg"><span><span class="wk off">da terra</span> il vento pulisce le onde</span><span><span class="wk x">laterale</span></span><span><span class="wk on">dal mare</span> le rovina</span><span>Energia (kW/m): quanta forza porta l'onda</span></div>
+      <div class="wleg"><span><span class="wk off">da terra</span> il vento pulisce le onde</span><span><span class="wk x">laterale</span></span><span><span class="wk on">dal mare</span> le rovina</span><span>Energia (kW/m): quanta forza porta l'onda</span><span>Si vedono solo le ore di luce, tra alba e tramonto</span></div>
       <p class="hint" id="upd" style="margin:8px 0 0"></p></section>
     </div>
     <section class="card wv"><h3>Come sarà l'onda</h3><p class="hint">Disegnata in scala accanto a un surfista alto 1,75 m. La distanza tra le onde cresce col periodo (1,56 × periodo², al largo; il disegno non è in scala in larghezza). Vicino a riva, dove frange, la parete può sembrare un po' più alta.</p>
@@ -207,6 +208,14 @@ function sky(code,isDay){const sun=`<circle cx="9" cy="9" r="4.2" fill="#ffc23d"
   else if(code>=95)g=cloud(3,2,'#7d8ea4')+bolt;else if(code>=71&&code<=77||code==85||code==86)g=cloud(3,2,'#9fb0c4')+`<g fill="#9cc7ff"><circle cx="9" cy="21" r="1.4"/><circle cx="14" cy="22" r="1.4"/><circle cx="19" cy="21" r="1.4"/></g>`;else g=cloud(3,2,'#8fa1b8')+drops;
   return`<svg class="sky" viewBox="0 0 26 26">${g}</svg>`}
 const GGL=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
+/* alba e tramonto (ora italiana, in ore decimali), come negli avvisi Telegram */
+function sole(d,lat,lon){const t=new Date(d+'T12:00:00Z'),n=(t-Date.UTC(t.getUTCFullYear(),0,0))/864e5,g=2*Math.PI/365*(n-1),rad=Math.PI/180;
+  const eqt=229.18*(.000075+.001868*Math.cos(g)-.032077*Math.sin(g)-.014615*Math.cos(2*g)-.040849*Math.sin(2*g));
+  const dec=.006918-.399912*Math.cos(g)+.070257*Math.sin(g)-.006758*Math.cos(2*g)+.000907*Math.sin(2*g)-.002697*Math.cos(3*g)+.00148*Math.sin(3*g);
+  const H=Math.acos(Math.cos(90.833*rad)/(Math.cos(lat*rad)*Math.cos(dec))-Math.tan(lat*rad)*Math.tan(dec))/rad;
+  const fuso=+t.toLocaleString('en-GB',{timeZone:'Europe/Rome',hour:'2-digit',hour12:false})-12,mz=12-lon/15-eqt/60+fuso;return[mz-H/15,mz+H/15]}
+const luce=(t,sp)=>{const o=+t.slice(11,13),[a,b]=sole(t.slice(0,10),sp.lat,sp.lon);return o>=a-.25&&o+1<=b+.25};
+const hm=x=>Math.floor(x)+':'+String(Math.round(x%1*60)).padStart(2,'0');
 const dayName=t=>{const d=new Date(t);return GGL[d.getDay()]+' '+d.getDate()};
 
 /* ---------- MAPPA ---------- */
@@ -238,9 +247,9 @@ function drawMap(box,sp,S,i){const W=box.clientWidth,H=box.clientHeight,small=W<
 }
 
 /* ---------- TABELLA ---------- */
-function drawTable(el,S,sel,step,face,st=0){const idx=[];for(let i=st;i<S.t.length;i+=step)idx.push(i);
-  let days='',cur='',span=0;const flush=()=>{if(span)days+=`<th colspan="${span}" class="dh">${cur}</th>`};
-  idx.forEach(i=>{const dn=dayName(S.t[i]);if(dn!==cur){flush();cur=dn;span=0}span++});flush();
+function drawTable(el,S,sel,step,face,st=0){const idx=[];for(let i=st;i<S.t.length;i+=step)if(S.luce[i])idx.push(i); /* solo ore di luce */
+  let days='',cur='',span=0,cd='';const sp=SPOTS[SP],flush=()=>{if(span){const[a,b]=sole(cd,sp.lat,sp.lon);days+=`<th colspan="${span}" class="dh">${cur}${span>=3?`<small>alba ${hm(a)} · tramonto ${hm(b)}</small>`:''}</th>`}};
+  idx.forEach(i=>{const dn=dayName(S.t[i]);if(dn!==cur){flush();cur=dn;cd=S.t[i].slice(0,10);span=0}span++});flush();
   const td=(i,inner,bg='',cls='')=>`<td data-i="${i}" class="${cls}${i===sel?' sel':''}${bg?' col':''}"${bg?` style="background:${bg}"`:''}>${inner}</td>`;
   const row=(lab,unit,f)=>`<tr><th class="lab">${lab}<small>${unit}</small></th>${idx.map(f).join('')}</tr>`;
   const en=i=>S.h[i]?Math.round(.49*S.h[i]*S.h[i]*S.p[i]*10)/10:0;
@@ -276,6 +285,7 @@ function build(w,v){
     const g=k=>vh[k]?vh[k][i]:null;
     S.T.push(g('temperature_2m')==null?null:Math.round(g('temperature_2m')));S.wc.push(g('weather_code'));S.ws.push(g('wind_speed_10m')==null?null:Math.round(g('wind_speed_10m')));S.wd.push(g('wind_direction_10m'));S.wg.push(g('wind_gusts_10m')==null?null:Math.round(g('wind_gusts_10m')));S.rp.push(g('precipitation_probability'));S.day.push(g('is_day'));
   }
+  S.luce=S.t.map(t=>luce(t,SPOTS[SP]));
   return S;
 }
 
@@ -294,11 +304,14 @@ async function load(){
   const hs=col('wave_height'),ps=col('wave_period'),ds=col('wave_direction');
   H=[];P=[];DIRS=[];LO=[];HI=[];
   for(let i=0;i<n;i++){const v=hs.map(a=>a[i]).filter(x=>x!=null);H.push(med(v)??0);LO.push(v.length?Math.min(...v):0);HI.push(v.length?Math.max(...v):0);P.push(med(ps.map(a=>a[i]))??0);DIRS.push(ds.map(a=>a[i]).find(x=>x!=null)??0)}
-  const days=[],hmax=[],per=[],dir=[],agree=[];
-  for(let d=0;d*24<n;d++){const sl=H.slice(d*24,d*24+24),mx=Math.max(...sl),k=d*24+sl.indexOf(mx);days.push(wh.time[d*24].slice(0,10));hmax.push(mx);per.push(Math.max(...P.slice(d*24,d*24+24)));dir.push(DIRS[k]);
-    const mm=hs.map(a=>{const x=a.slice(d*24,d*24+24).filter(y=>y!=null);return x.length?Math.max(...x):null}).filter(x=>x!=null),sp=mm.length>1?Math.max(...mm)-Math.min(...mm):0;
+  const days=[],hmax=[],per=[],dir=[],agree=[],hr=[],over=[],now=Date.now();
+  /* per ogni giorno contano solo le ore di luce (e oggi solo da adesso in poi) */
+  for(let d=0;d*24<n;d++){const all=[];for(let j=d*24;j<Math.min(n,d*24+24);j++)if(luce(wh.time[j],SPOTS[SP]))all.push(j);
+    let ok=all.filter(j=>new Date(wh.time[j]).getTime()>now-3600000);over.push(!ok.length);if(!ok.length)ok=all;
+    const sl=ok.map(j=>H[j]),mx=Math.max(...sl),k=ok[sl.indexOf(mx)];days.push(wh.time[d*24].slice(0,10));hmax.push(mx);hr.push(+wh.time[k].slice(11,13));per.push(Math.max(...ok.map(j=>P[j])));dir.push(DIRS[k]);
+    const mm=hs.map(a=>{const x=ok.map(j=>a[j]).filter(y=>y!=null);return x.length?Math.max(...x):null}).filter(x=>x!=null),sp=mm.length>1?Math.max(...mm)-Math.min(...mm):0;
     agree.push(sp<=Math.max(.2,mx*.2)?['b','d\'accordo']:sp<=Math.max(.4,mx*.4)?['d','abbastanza']:['p','incerti'])}
-  D={time:days,hmax,dir,per,agree,wind:z(v.daily?.wind_speed_10m_max),wdir:z(v.daily?.wind_direction_10m_dominant),rain:z(v.daily?.precipitation_probability_max)};RAIN=z(v.hourly?.precipitation_probability);
+  D={time:days,hmax,dir,per,agree,hr,over,wind:z(v.daily?.wind_speed_10m_max),wdir:z(v.daily?.wind_direction_10m_dominant),rain:z(v.daily?.precipitation_probability_max)};RAIN=z(v.hourly?.precipitation_probability);
   WX=build(w,v);WX.upd=new Date();loadSpotWaves();
   render();
 }
@@ -349,9 +362,9 @@ function drawWave(){if(!D)return;
 }
 function render(){
 /* scheda riassunto: giorno migliore */
-let best=0;D.hmax.forEach((h,i)=>{if(h*D.per[i]>D.hmax[best]*D.per[best])best=i});
+let best=D.over[0]?1:0;D.hmax.forEach((h,i)=>{if(!D.over[i]&&h*D.per[i]>D.hmax[best]*D.per[best])best=i});
 const bq=qual(D.hmax[best],D.per[best]);
-const bh=H.slice(best*24,best*24+24);const ora=bh.indexOf(Math.max(...bh));
+const ora=D.hr[best];
 document.getElementById('now').innerHTML=`<h2>Giorno migliore: ${day(best)}</h2><div class="sub">verso le ${ora}:00, poi l'onda cala</div>
 <div class="big">${nf(D.hmax[best])} m</div><span class="q ${bq[0]}">${bq[1]}</span>
 <div class="facts"><div><b>${nf(D.per[best])} s</b><span>periodo</span></div><div><b>${arrow(D.dir[best])} ${card(D.dir[best])}</b><span>da dove arriva</span></div><div><b>${Math.round(D.wind[best])} km/h</b><span>vento ${card(D.wdir[best])}, ${venti(D.wdir[best],D.wind[best]).replace(/^\d+ km\/h /,'')}</span></div></div>`;
@@ -377,6 +390,7 @@ function info(){const S=WX,sp=SPOTS[SP],i=SEL,k=windKind(S.wd[i],facing(sp));
 function drawMare(){if(!WX)return;const sp=SPOTS[SP];
   const now=Date.now(),ST=Math.max(0,WX.t.findIndex(t=>new Date(t).getTime()>now-3600000)); /* da adesso in poi: le ore passate non si mostrano */
   if(SEL==null||SEL<ST)SEL=ST;
+  while(SEL<WX.t.length-1&&!WX.luce[SEL])SEL++; /* la colonna scelta deve essere un'ora di luce */
   SEL=Math.min(SEL,WX.t.length-1);
   const ttl='Onde a '+sp.n+(sp.n===sp.c?'':', '+sp.c);document.getElementById('ttl').textContent=ttl;document.title=ttl;
   const sl=tabEl.scrollLeft;drawMap(mapEl,sp,WX,SEL);drawTable(tabEl,WX,SEL,STEP,facing(sp),ST);info();
